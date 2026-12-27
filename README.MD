@@ -28,22 +28,56 @@ In The European Conference on Computer Vision (**ECCV**) 2018  <br> <br>
 Installation can be found: https://github.com/pytorch/examples/tree/master/imagenet
 
 
-## Usage:
+## Usage
 
-- using partial conv for padding
-```
-#typical convolution layer with zero padding
-nn.Conv2d(3, 16, kernel_size=3, stride=1, padding=1, bias=False)
+Keep `main.py` and the `models/` directory together. The `models` package comes
+from this repository. After installing PyTorch, run these examples from the
+repository root.
 
-#partial convolution based padding
-PartialConv2d(3, 16, kernel_size=3, stride=1, padding=1, bias=False)
+### Padding
+
+The ImageNet models in `main.py` use partial convolution for padding.
+With the default `return_mask=False`, the layer returns a single tensor that
+can go directly into a batch normalization layer.
+
+```python
+import torch
+from models.partialconv2d import PartialConv2d
+
+image = torch.randn(1, 3, 32, 32)
+layer = PartialConv2d(3, 16, kernel_size=3, padding=1, bias=False)
+features = layer(image)
+assert features.shape == (1, 16, 32, 32)
 ```
 
-- using partial conv for image inpainting, set both `multi_channel` and `return_mask` to be `True`
+### Image inpainting
+
+Use 1 for valid input and 0 for a hole. With `multi_channel=True`, the mask
+has one channel per input channel, and the updated mask has one channel per
+output channel. This lets you concatenate features with different masks at
+a skip connection. If every channel shares the same mask, use
+`multi_channel=False` with a single mask channel.
+
+```python
+import torch
+from models.partialconv2d import PartialConv2d
+
+image = torch.randn(1, 3, 32, 32)
+mask = torch.ones_like(image)
+mask[:, :, 10:22, 10:22] = 0
+
+first = PartialConv2d(3, 16, 3, padding=1, multi_channel=True, return_mask=True)
+second = PartialConv2d(16, 32, 3, padding=1, multi_channel=True, return_mask=True)
+
+features, updated_mask = first(image, mask)
+assert features.shape == updated_mask.shape == (1, 16, 32, 32)
+features, updated_mask = second(features, updated_mask)
+assert features.shape == updated_mask.shape == (1, 32, 32, 32)
 ```
-#partial convolution for inpainting (using multiple channels and updating mask)
-PartialConv2d(3, 16, kernel_size=3, stride=1, padding=1, bias=False, multi_channel=True, return_mask=True)
-```
+
+With `return_mask=True`, unpack the pair before applying a regular PyTorch
+layer. For example, pass only `features` to `torch.nn.BatchNorm2d(32)` and keep
+`updated_mask` for the next partial convolution.
 
 ## Mixed Precision Training with AMP for image inpainting
 - Installation: to train with mixed precision support, please first install apex from: [https://github.com/NVIDIA/apex](https://github.com/NVIDIA/apex)
